@@ -23,7 +23,7 @@
         chmod -R u+w app
         cd app
         python3 manage.py check
-        python3 manage.py makemigrations vote
+        python3 manage.py makemigrations --check --dry-run
         python3 manage.py test --noinput
         touch $out
       '';
