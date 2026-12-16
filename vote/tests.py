@@ -6,11 +6,16 @@ import threading
 from contextlib import redirect_stdout
 from io import StringIO
 
+from unittest import mock
+
 from django.core import mail
-from django.test import Client, TestCase, override_settings
+from django.core.exceptions import ValidationError
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from .models import Choice, Poll, Token
+from . import models
+from .models import POLL_TYPES, Choice, Poll, Token
+from .views import parse_choices, parse_mails, validate_mail
 
 
 class FakeSMTPServer(socketserver.ThreadingTCPServer):
@@ -97,6 +102,132 @@ def make_poll(type='simple_choice', choices=('A', 'B', 'C'), voters=2, **fields)
 
 def url(name, poll):
     return reverse('vote:polls:' + name, args=(poll.identifier,))
+
+
+class ValidateMailUnitTests(SimpleTestCase):
+    def test_accepts_common_addresses(self):
+        for address in ('a@example.org', 'first.last@example.org', 'first.last+poll@example.org',
+                        "o'brien@example.org", 'x_y-z@sub.example.co.uk', 'A1@EXAMPLE.ORG',
+                        'a@exämple.org'):
+            with self.subTest(address=address):
+                self.assertEqual(validate_mail(address), address)
+
+    def test_rejects_malformed_and_non_ascii_local_parts(self):
+        for address in ('', 'a', 'a@', '@example.org', 'example.org', 'a@example',
+                        'a@example.', 'a@.', 'a@@example.org', 'a@b@example.org',
+                        'a b@example.org', 'a@exa mple.org', ' a@example.org', 'a@example.org\n',
+                        'jürgen@example.org', 'ä@example.org', '<a@example.org>',
+                        'Name <a@example.org>', 'a@example.org,b@example.org'):
+            with self.subTest(address=address):
+                with self.assertRaises(ValidationError):
+                    validate_mail(address)
+
+    def test_error_names_the_address(self):
+        with self.assertRaises(ValidationError) as caught:
+            validate_mail('jürgen@example.org')
+        self.assertEqual(caught.exception.message, 'Mail jürgen@example.org invalid')
+
+
+class ParseUnitTests(SimpleTestCase):
+    def test_parse_mails_strips_skips_blank_lines_and_keeps_order(self):
+        self.assertEqual(parse_mails('  b@example.org \n\n\na@example.org\n'),
+                         ['b@example.org', 'a@example.org'])
+
+    def test_parse_mails_handles_windows_line_endings(self):
+        # Browsers submit textarea contents with CRLF line endings.
+        self.assertEqual(parse_mails('a@example.org\r\nb@example.org\r\n'),
+                         ['a@example.org', 'b@example.org'])
+
+    def test_parse_mails_of_nothing_is_empty(self):
+        self.assertEqual(parse_mails(''), [])
+        self.assertEqual(parse_mails(' \r\n \n'), [])
+
+    def test_parse_mails_keeps_duplicates(self):
+        self.assertEqual(parse_mails('a@example.org\na@example.org'),
+                         ['a@example.org', 'a@example.org'])
+
+    def test_parse_mails_raises_on_the_first_invalid_line(self):
+        with self.assertRaises(ValidationError) as caught:
+            parse_mails('a@example.org\nbroken\nalso broken')
+        self.assertEqual(caught.exception.message, 'Mail broken invalid')
+
+    def test_parse_choices_strips_and_skips_blank_lines(self):
+        self.assertEqual(parse_choices(' Pizza \r\n\r\n Sushi\n'), ['Pizza', 'Sushi'])
+
+    def test_parse_choices_keeps_inner_whitespace_and_markup(self):
+        self.assertEqual(parse_choices('New  York\n<b>bold</b>'), ['New  York', '<b>bold</b>'])
+
+    def test_parse_choices_of_nothing_is_empty(self):
+        self.assertEqual(parse_choices(''), [])
+
+
+class RandomStringUnitTests(SimpleTestCase):
+    def test_rand_string_has_the_requested_length_and_alphabet(self):
+        for length in (0, 1, 64, 300):
+            with self.subTest(length=length):
+                value = models.rand_string(length)
+                self.assertEqual(len(value), length)
+                self.assertRegex(value, r'^[A-Za-z0-9]*$')
+
+    def test_rand_string_uses_the_system_random_source(self):
+        with mock.patch.object(models.random, 'SystemRandom') as system_random:
+            system_random.return_value.choice.return_value = 'x'
+            self.assertEqual(models.rand_string(3), 'xxx')
+
+    def test_rand_string_varies(self):
+        self.assertEqual(len({models.rand_string(32) for _ in range(50)}), 50)
+
+    def test_admin_token_is_256_characters(self):
+        self.assertEqual(len(models.mk_admin_token()), 256)
+
+    def test_poll_types(self):
+        self.assertEqual(POLL_TYPES, ['simple_choice', 'multiple_choice'])
+
+
+class UniqueSecretUnitTests(TestCase):
+    def test_mk_identifier_draws_again_on_a_collision(self):
+        existing, _ = make_poll(voters=0)
+        with mock.patch.object(models, 'rand_string',
+                               side_effect=[existing.identifier, 'fresh']) as rand_string:
+            self.assertEqual(models.mk_identifier(), 'fresh')
+        self.assertEqual(rand_string.call_count, 2)
+        rand_string.assert_called_with(64)
+
+    def test_mk_token_draws_again_on_a_collision(self):
+        _, (existing,) = make_poll(voters=1)
+        with mock.patch.object(models, 'rand_string',
+                               side_effect=[existing.token_string, existing.token_string, 'fresh']
+                               ) as rand_string:
+            self.assertEqual(models.mk_token(), 'fresh')
+        self.assertEqual(rand_string.call_count, 3)
+        rand_string.assert_called_with(128)
+
+    def test_tokens_of_other_polls_count_as_collisions(self):
+        # Token strings must be unique across all polls, since vote() looks them up globally.
+        _, (existing,) = make_poll(voters=1)
+        with mock.patch.object(models, 'rand_string', side_effect=[existing.token_string, 'fresh']):
+            self.assertEqual(models.mk_token(), 'fresh')
+
+
+class StrUnitTests(SimpleTestCase):
+    def test_str_of_poll_choice_and_token(self):
+        # An explicit identifier keeps the mk_identifier default from querying the database.
+        poll = Poll(title='Lunch', identifier='x')
+        self.assertEqual(str(poll), 'Lunch')
+        self.assertEqual(str(Choice(poll=poll, choice_text='Pizza')), 'Lunch - Pizza')
+        self.assertEqual(str(Token(poll=poll, token_string='x')), 'Lunch Token')
+
+
+class TokenCountUnitTests(TestCase):
+    def test_poll_without_tokens_and_votes(self):
+        poll, _ = make_poll(voters=0)
+        self.assertEqual(poll.get_amount_used_unused(), (0, 0, 0))
+
+    def test_all_tokens_redeemed(self):
+        poll, tokens = make_poll(voters=2)
+        for token in tokens:
+            token.delete()
+        self.assertEqual(poll.get_amount_used_unused(), (2, 0, 2))
 
 
 class ModelTests(TestCase):
@@ -395,6 +526,24 @@ class VoteTests(TestCase):
 
 
 class ManageTests(TestCase):
+    def test_manage_page_shows_the_form_and_token_state(self):
+        poll, tokens = make_poll(voters=3)
+        tokens[0].delete()
+        response = self.client.get(url('manage', poll))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'action="%s"' % url('manage', poll))
+        self.assertNotContains(response, 'Wrong management token')
+        self.assertNotContains(response, poll.creator_token)
+        self.assertEqual((response.context['amount_redeemed_tokens'],
+                          response.context['amount_remaining_tokens'],
+                          response.context['amount_tokens_total']), (1, 2, 3))
+
+    def test_manage_page_of_a_closed_poll_redirects_to_results(self):
+        poll, _ = make_poll(is_active=False)
+        self.assertRedirects(self.client.get(url('manage', poll)), url('result', poll))
+        response = self.client.post(url('manage', poll), {'token': poll.creator_token})
+        self.assertRedirects(response, url('result', poll))
+
     def test_wrong_management_token_keeps_the_poll_open(self):
         poll, _ = make_poll()
         response = self.client.post(url('manage', poll), {'token': 'wrong'})
