@@ -111,9 +111,11 @@ TIME_ZONE = 'UTC'
 
 USE_I18N = True
 
-USE_L10N = True
-
 USE_TZ = True
+
+# Keep 32-bit primary keys: the production tables were created with AutoField,
+# and a different default would make makemigrations alter every id column.
+DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
 
 # Static files (CSS, JavaScript, Images)

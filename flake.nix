@@ -2,7 +2,7 @@
   description = "A simple token based voting system";
 
   inputs = {
-    nixpkgs.url = "github:mayflower/nixpkgs/mf-stable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
 
   outputs = { self, nixpkgs }: let

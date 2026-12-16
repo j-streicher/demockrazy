@@ -26,7 +26,7 @@ app can be found on localhost, port 8000
 
 install django dependency
 
-run `pip3 install --user django==2.2.27`
+run `pip3 install --user "django==5.2.*"`
 
 
 run `./manage.py makemigrations`
