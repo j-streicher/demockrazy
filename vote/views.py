@@ -49,25 +49,27 @@ def index(request):
     return render(request, 'vote/index.html')
 
 
+def parse_mails(mails):
+    result = []
+    for mail in mails.split("\n"):
+        mail = mail.strip()
+        if not mail:
+            continue
+        result.append(validate_mail(mail))
+    return result
+
+
+def parse_choices(choices):
+    result = []
+    for choice in choices.split("\n"):
+        choice = choice.strip()
+        if not choice:
+            continue
+        result.append(choice)
+    return result
+
+
 def create(request):
-    def parse_mails(mails):
-        result = []
-        for mail in mails.split("\n"):
-            mail = mail.strip()
-            if not mail:
-                continue
-            result.append(validate_mail(mail))
-        return result
-
-    def parse_choices(choices):
-        result = []
-        for choice in choices.split("\n"):
-            choice = choice.strip()
-            if not choice:
-                continue
-            result.append(choice)
-        return result
-
     def create_choice_objects(choices, poll):
         result = []
         for choice in choices:
