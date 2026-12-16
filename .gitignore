@@ -71,3 +71,5 @@ static/
 k8s/vendor
 
 .direnv
+.idea
+.claude
