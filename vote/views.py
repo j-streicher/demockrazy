@@ -7,8 +7,19 @@ from django.db.models import F
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
 from smtplib import SMTPException
+import re
 
 from .models import POLL_TYPES, Poll, Choice, Token
+
+# ASCII local part, since Django would send a non-ASCII one RFC 2047-encoded, which no
+# server delivers. The domain may be non-ASCII: Django converts it to punycode.
+MAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[^@\s]+\.[^@\s.]+")
+
+
+def validate_mail(mail):
+    if not MAIL_ADDRESS.fullmatch(mail):
+        raise ValidationError("Mail %s invalid" % mail)
+    return mail
 
 
 def poll(request, poll_identifier):
@@ -45,9 +56,7 @@ def create(request):
             mail = mail.strip()
             if not mail:
                 continue
-            if mail.count("@") != 1 or mail.split("@")[1].count(".") == 0:
-                raise ValidationError("Mail %s invalid" % mail)
-            result.append(mail)
+            result.append(validate_mail(mail))
         return result
 
     def parse_choices(choices):
@@ -119,10 +128,14 @@ def create(request):
     if p_type not in POLL_TYPES:
         raise Exception('Invalid poll type')
     p_description = request.POST['description']
-    creator_mail = request.POST['creator_mail']
+    creator_mail = request.POST['creator_mail'].strip()
     voter_mails = request.POST['voter_mails']
     choices = request.POST['choices']
-    voter_mails = parse_mails(voter_mails)
+    try:
+        validate_mail(creator_mail)
+        voter_mails = parse_mails(voter_mails)
+    except ValidationError as e:
+        return render(request, 'vote/index.html', {'error_message': e.message}, status=400)
     choices = parse_choices(choices)
     poll = Poll(title=p_title, type=p_type, num_tokens=len(voter_mails), question_text=p_description)
     poll.save()
