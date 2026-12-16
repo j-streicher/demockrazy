@@ -13,8 +13,6 @@ in root directory
 run `nix develop` (or `direnv allow`, `.envrc` loads the flake)
 
 
-run `./manage.py makemigrations`
-
 run `./manage.py migrate`
 
 run `./manage.py runserver`
@@ -22,11 +20,17 @@ run `./manage.py runserver`
 
 app can be found on localhost, port 8000
 
-run `./manage.py test` for the tests (after `makemigrations`; they send mail to a local fake SMTP server)
+run `./manage.py test` for the tests (they send mail to a local fake SMTP server)
 
 # Tests
 
-`nix flake check` is the CI for now: it builds the package and runs the whole test suite twice, once on SQLite and once on a throwaway PostgreSQL started inside the build sandbox.
+`nix flake check` is the CI for now: it builds the package, fails if the models have changes without a migration, and runs the whole test suite twice, once on SQLite and once on a throwaway PostgreSQL started inside the build sandbox.
+
+# Migrations
+
+Migrations are committed. After changing `vote/models.py`, run `./manage.py makemigrations` and commit the new file.
+
+`0001_initial` and `0002_auto_20160701_2022` reconstruct the two migrations the production database already has recorded, under their original names; that is why `migrate` does nothing there. Do not rename, squash or edit them.
 
 # Database
 
@@ -50,4 +54,4 @@ Production runs on NixOS, from a NixOS module that lives outside this repository
 
 This flake offers the application source as `packages.default`, laid out as `share/demockrazy` (with `manage.py` and `demockrazy/wsgi.py`), so such a module can use it in place of fetching the source itself. Python, Django and (for PostgreSQL) psycopg2 have to come from the deployment, matching its uwsgi.
 
-Migrations are not committed: a deployment has to run `makemigrations` before `migrate`, or ship its own.
+A deployment runs `manage.py migrate`; no `makemigrations` is needed.
