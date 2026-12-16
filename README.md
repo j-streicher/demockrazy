@@ -10,7 +10,7 @@ clone the repository
 ## on nixOS
 in root directory
 
-run `nix-shell`
+run `nix develop` (or `direnv allow`, `.envrc` loads the flake)
 
 
 run `./manage.py makemigrations`
