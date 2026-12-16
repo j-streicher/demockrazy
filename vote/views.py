@@ -12,8 +12,9 @@ import re
 from .models import POLL_TYPES, Poll, Choice, Token
 
 # ASCII local part, since Django would send a non-ASCII one RFC 2047-encoded, which no
-# server delivers. The domain may be non-ASCII: Django converts it to punycode.
-MAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[^@\s]+\.[^@\s.]+")
+# server delivers. The domain may be non-ASCII: Django converts it to punycode. Its labels
+# must not be empty, or send_mail raises ValueError after the poll has been saved.
+MAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[^@\s.]+\.)+[^@\s.]+")
 
 
 def validate_mail(mail):

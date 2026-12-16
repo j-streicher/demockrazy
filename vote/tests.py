@@ -114,7 +114,8 @@ class ValidateMailUnitTests(SimpleTestCase):
 
     def test_rejects_malformed_and_non_ascii_local_parts(self):
         for address in ('', 'a', 'a@', '@example.org', 'example.org', 'a@example',
-                        'a@example.', 'a@.', 'a@@example.org', 'a@b@example.org',
+                        'a@example.', 'a@.', 'a@example..org', 'a@.example.org',
+                        'a@@example.org', 'a@b@example.org',
                         'a b@example.org', 'a@exa mple.org', ' a@example.org', 'a@example.org\n',
                         'jürgen@example.org', 'ä@example.org', '<a@example.org>',
                         'Name <a@example.org>', 'a@example.org,b@example.org'):
@@ -343,7 +344,8 @@ class CreateTests(TestCase):
 
     def test_create_rejects_malformed_voter_addresses(self):
         for address in ('no-at.example.org', 'two@@example.org', 'a@b@example.org',
-                        'a@localhost', 'a@example.', 'with space@example.org'):
+                        'a@localhost', 'a@example.', 'a@example..org', 'a@.example.org',
+                        'with space@example.org'):
             with self.subTest(address=address):
                 self.assert_rejected(address, voter_mails=address)
 
