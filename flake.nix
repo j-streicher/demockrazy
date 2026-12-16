@@ -3,13 +3,9 @@
 
   inputs = {
     nixpkgs.url = "github:mayflower/nixpkgs/mf-stable";
-    argocd-nix-flakes-plugin = {
-      url = "github:mayflower/argocd-nix-flakes-plugin";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
-  outputs = { self, nixpkgs, argocd-nix-flakes-plugin }: let
+  outputs = { self, nixpkgs }: let
     inherit (nixpkgs) lib;
     forEachSystem = lib.genAttrs [ "x86_64-linux" ];
     pkgs = forEachSystem (system: nixpkgs.legacyPackages.${system});
@@ -27,8 +23,6 @@
           python3
           python3Packages.django
           python3Packages.psycopg2
-          tanka
-          jsonnet-bundler
           sops
         ];
       };
@@ -72,9 +66,6 @@
         uwsgi = self.packages.${system}.uwsgi;
       };
       nginx = callPackage ./nix/nginx-image.nix { };
-    });
-    apps = forEachSystem (system: with pkgs.${system}; {
-      inherit (argocd-nix-flakes-plugin.apps.${system}) tankaShow tankaEval;
     });
   };
 }
