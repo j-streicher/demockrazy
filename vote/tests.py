@@ -151,6 +151,18 @@ class DatabaseFromEnvUnitTests(SimpleTestCase):
                                 'DEMOCKRAZY_DB_NAME': 'vote'}, '/srv/app')
         self.assertEqual(db['ENGINE'], 'django.db.backends.postgresql')
 
+    def test_empty_variables_count_as_unset(self):
+        self.assertEqual(database_from_env({'DEMOCKRAZY_DB_ENGINE': ' ', 'DEMOCKRAZY_DB_NAME': ''},
+                                           '/srv/app'),
+                         database_from_env({}, '/srv/app'))
+        with tempfile.NamedTemporaryFile('w', suffix='.pw') as f:
+            f.write('s3cret')
+            f.flush()
+            db = database_from_env({'DEMOCKRAZY_DB_ENGINE': 'postgresql',
+                                    'DEMOCKRAZY_DB_NAME': 'vote', 'DEMOCKRAZY_DB_PASSWORD': '',
+                                    'DEMOCKRAZY_DB_PASSWORD_FILE': f.name}, '/srv/app')
+        self.assertEqual(db['PASSWORD'], 's3cret')
+
     def test_rejects_invalid_configurations(self):
         for environ in (
             {'DEMOCKRAZY_DB_ENGINE': 'postgresql'},
