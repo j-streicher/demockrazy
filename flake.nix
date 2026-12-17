@@ -51,10 +51,11 @@
         system: with pkgs.${system}; {
           default = mkShell {
             name = "demockrazy-env";
+            # No Python tools here besides the environment itself: their setup hook would put
+            # their own packages on PYTHONPATH. Run django-upgrade with `nix run nixpkgs#django-upgrade`.
             packages = [
               (pythonEnv system)
               ruff
-              django-upgrade
               nixfmt
             ];
           };
