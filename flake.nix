@@ -88,6 +88,33 @@
       # The local replacement for CI: `nix flake check`.
       checks = forEachSystem (system: {
         package = self.packages.${system}.default;
+        # Lint and formatting, on the files ruff and nixfmt look at.
+        style =
+          with pkgs.${system};
+          runCommand "demockrazy-style"
+            {
+              nativeBuildInputs = [
+                ruff
+                nixfmt
+              ];
+              src = lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.unions [
+                  ./pyproject.toml
+                  ./flake.nix
+                  ./manage.py
+                  (lib.fileset.fileFilter (file: file.hasExt "py") ./demockrazy)
+                  (lib.fileset.fileFilter (file: file.hasExt "py") ./vote)
+                ];
+              };
+            }
+            ''
+              cd $src
+              ruff check --no-cache .
+              ruff format --check --no-cache .
+              nixfmt --check flake.nix
+              touch $out
+            '';
         tests-sqlite = testCheck system "tests-sqlite" "";
         tests-postgresql = testCheck system "tests-postgresql" ''
           export PGDATA=$TMPDIR/pgdata PGHOST=$TMPDIR/pgsocket
