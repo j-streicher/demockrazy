@@ -1,5 +1,6 @@
 import email
 import email.policy
+import json
 import os
 import re
 import socketserver
@@ -665,6 +666,17 @@ class ResultsTests(TestCase):
         self.assertContains(response, '<td>&lt;b&gt;bold&lt;/b&gt;</td>')
         self.assertNotContains(response, '<script>x</script>')
 
+    def test_results_pass_choice_texts_to_the_chart_as_json(self):
+        texts = ('ends in a backslash \\', "</script><script>alert('x')</script>")
+        poll, _ = make_poll(choices=texts, is_active=False)
+        response = self.client.get(url('result', poll))
+        content = response.content.decode()
+        self.assertNotIn("<script>alert('x')</script>", content)
+        payload = re.search(
+            r'<script id="results-data" type="application/json">(.*?)</script>', content, re.S)
+        self.assertIsNotNone(payload)
+        names = [point['name'] for point in json.loads(payload.group(1))]
+        self.assertEqual(names, [*texts, 'Abstentions'])
 
 
 @skipUnless(connection.vendor == 'postgresql', 'needs row locks: SQLite has a single writer')
