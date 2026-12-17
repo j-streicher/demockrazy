@@ -22,7 +22,8 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # See https://docs.djangoproject.com/en/1.9/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "%cs8fdyvv=@dbe7g^ltxt!=!c(033*tm$br3x%c%u@1%szg8#_"
+# Development only: every deployment overrides it in its own settings module.
+SECRET_KEY = "%cs8fdyvv=@dbe7g^ltxt!=!c(033*tm$br3x%c%u@1%szg8#_"  # noqa: S105
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -160,11 +161,11 @@ Der Ersteller der Umfrage hat die möglichkeit diese vorzeitig zu beenden.
 XoXoXo
 Die Wahlleitung
 
-"""
+"""  # noqa: E501 (mail text; its line breaks are part of the mail)
 
 VOTE_SEND_MAILS = False
 
 try:
-    from .local_settings import *
+    from .local_settings import *  # noqa: F403
 except ImportError:
     print("No local settings found..")

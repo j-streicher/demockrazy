@@ -8,7 +8,6 @@ import tempfile
 import threading
 from contextlib import redirect_stdout
 from io import StringIO
-
 from unittest import mock, skipUnless
 
 from django.contrib.auth.models import User
@@ -432,7 +431,7 @@ class CreateTests(TestCase):
     def test_index_shows_the_create_form(self):
         response = self.client.get(reverse("vote:index"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'action="%s"' % reverse("vote:create"))
+        self.assertContains(response, f'action="{reverse("vote:create")}"')
 
     def test_root_redirects_to_index(self):
         response = self.client.get("/")
@@ -487,7 +486,7 @@ class CreateTests(TestCase):
     def assert_rejected(self, address, **overrides):
         response = self.post_create(**overrides)
         self.assertEqual(response.status_code, 400)
-        self.assertContains(response, "Mail %s invalid" % address, status_code=400)
+        self.assertContains(response, f"Mail {address} invalid", status_code=400)
         self.assertFalse(Poll.objects.exists())
         self.assertEqual(mail.outbox, [])
 
@@ -578,7 +577,7 @@ class SMTPDeliveryTests(TestCase):
         self.assertIn("Du wurdest eingeladen", body)
         token = Token.objects.get().token_string
         poll = Poll.objects.get()
-        self.assertIn("https://vote.example.org%s?token=%s" % (url("poll", poll), token), body)
+        self.assertIn(f"https://vote.example.org{url('poll', poll)}?token={token}", body)
 
     def test_a_non_ascii_domain_is_sent_as_punycode(self):
         self.post_create(["a@exämple.org"])
@@ -601,7 +600,7 @@ class PollPageTests(TestCase):
         poll, (token, _) = make_poll()
         response = self.client.get(url("poll", poll), {"token": token.token_string})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'value="%s"' % token.token_string)
+        self.assertContains(response, f'value="{token.token_string}"')
         self.assertNotContains(response, "This token is invalid")
 
     def test_poll_page_warns_about_an_unknown_token(self):
@@ -642,7 +641,7 @@ class VoteTests(TestCase):
         response = self.vote(
             poll,
             token.token_string,
-            **{"choice%d" % a.pk: "yes", "choice%d" % b.pk: "no", "choice%d" % c.pk: "yes"},
+            **{f"choice{a.pk}": "yes", f"choice{b.pk}": "no", f"choice{c.pk}": "yes"},
         )
         self.assertRedirects(response, url("success", poll))
         self.assertEqual(self.votes(poll), {"A": 1, "B": 0, "C": 1})
@@ -717,7 +716,7 @@ class ManageTests(TestCase):
         tokens[0].delete()
         response = self.client.get(url("manage", poll))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'action="%s"' % url("manage", poll))
+        self.assertContains(response, f'action="{url("manage", poll)}"')
         self.assertNotContains(response, "Wrong management token")
         self.assertNotContains(response, poll.creator_token)
         self.assertEqual(
@@ -810,7 +809,7 @@ class AdminTests(TestCase):
         self.poll, self.tokens = make_poll(choices=("Pizza",))
         self.choice = self.poll.choice_set.get()
         Choice.objects.filter(pk=self.choice.pk).update(votes=7)
-        self.change_url = "/admin/vote/poll/%d/change/" % self.poll.pk
+        self.change_url = f"/admin/vote/poll/{self.poll.pk}/change/"
 
     def post_poll(self, **fields):
         data = {
@@ -834,7 +833,7 @@ class AdminTests(TestCase):
         for page in (
             "/admin/vote/token/",
             "/admin/vote/choice/",
-            "/admin/vote/choice/%d/change/" % self.choice.pk,
+            f"/admin/vote/choice/{self.choice.pk}/change/",
         ):
             with self.subTest(page):
                 self.assertEqual(self.client.get(page).status_code, 404)
@@ -891,7 +890,7 @@ class AdminTests(TestCase):
         )
 
     def test_a_poll_can_still_be_deleted(self):
-        response = self.client.post("/admin/vote/poll/%d/delete/" % self.poll.pk, {"post": "yes"})
+        response = self.client.post(f"/admin/vote/poll/{self.poll.pk}/delete/", {"post": "yes"})
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Poll.objects.filter(pk=self.poll.pk).exists())
         self.assertFalse(Choice.objects.filter(pk=self.choice.pk).exists())

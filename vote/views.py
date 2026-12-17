@@ -1,16 +1,17 @@
-from django.db import transaction
-from django.http import HttpResponseRedirect, HttpResponse, HttpResponseBadRequest
+import re
+from smtplib import SMTPException
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import F
-from django.shortcuts import render, get_object_or_404
-from django.views.decorators.cache import never_cache
+from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
-from smtplib import SMTPException
-import re
+from django.views.decorators.cache import never_cache
 
-from .models import POLL_TYPES, Poll, Choice, Token
+from .models import POLL_TYPES, Choice, Poll, Token
 
 # ASCII local part, since Django would send a non-ASCII one RFC 2047-encoded, which no
 # server delivers. The domain may be non-ASCII: Django converts it to punycode. Its labels
@@ -20,7 +21,7 @@ MAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[^@\s.]+\.)+[^@\
 
 def validate_mail(mail):
     if not MAIL_ADDRESS.fullmatch(mail):
-        raise ValidationError("Mail %s invalid" % mail)
+        raise ValidationError(f"Mail {mail} invalid")
     return mail
 
 
@@ -30,9 +31,7 @@ def poll(request, poll_identifier):
     token = request.GET.get("token", "")
     error_message = None
     if token:
-        try:
-            token_object = Token.objects.get(token_string=token)
-        except Token.DoesNotExist:
+        if not Token.objects.filter(token_string=token).exists():
             error_message = "This token is invalid. Maybe you voted already?"
     amount_redeemed_tokens, amount_remaining_tokens, amount_tokens_total = (
         poll.get_amount_used_unused()
@@ -89,7 +88,7 @@ def create(request):
 
     def create_token_objects(poll, amount):
         result = []
-        for i in range(amount):
+        for _ in range(amount):
             token = Token(poll=poll)
             token.save()
             result.append(token)
@@ -138,7 +137,7 @@ def create(request):
             except SMTPException as e:
                 errors.append(str(e))
             except UnicodeEncodeError as e:
-                errors.append("%s " % voter_mail + str(e))
+                errors.append(f"{voter_mail} " + str(e))
         return errors
 
     p_title = request.POST["title"]
@@ -159,7 +158,7 @@ def create(request):
         title=p_title, type=p_type, num_tokens=len(voter_mails), question_text=p_description
     )
     poll.save()
-    choice_objects = create_choice_objects(choices, poll)
+    create_choice_objects(choices, poll)
     tokens = create_token_objects(poll, len(voter_mails))
     send_creator_mail(poll, creator_mail, poll.creator_token, not settings.VOTE_SEND_MAILS)
     errors = send_mails_with_tokens(poll, voter_mails, tokens, not settings.VOTE_SEND_MAILS)
@@ -198,7 +197,7 @@ def vote(request, poll_identifier):
                 selected = [
                     choice.pk
                     for choice in poll.choice_set.all()
-                    if request.POST["choice%i" % choice.pk] == "yes"
+                    if request.POST[f"choice{choice.pk}"] == "yes"
                 ]
             else:
                 selected = [poll.choice_set.get(pk=request.POST["choice"]).pk]

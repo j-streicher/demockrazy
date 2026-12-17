@@ -1,9 +1,8 @@
-from django.db import models
-from django.utils.timezone import now
-
 import random
 import string
 
+from django.db import models
+from django.utils.timezone import now
 
 POLL_TYPES = ["simple_choice", "multiple_choice"]
 
@@ -67,7 +66,7 @@ class Choice(models.Model):
     votes = models.IntegerField(default=0)
 
     def __str__(self):
-        return "%s - %s" % (self.poll, self.choice_text)
+        return f"{self.poll} - {self.choice_text}"
 
 
 class Token(models.Model):
@@ -75,4 +74,4 @@ class Token(models.Model):
     token_string = models.CharField(default=mk_token, max_length=128)
 
     def __str__(self):
-        return "%s Token" % self.poll
+        return f"{self.poll} Token"
