@@ -243,8 +243,12 @@ def results(request, poll_identifier):
     amount_redeemed_tokens, amount_remaining_tokens, amount_tokens_total = poll.get_amount_used_unused()
     if poll.is_active:
         return HttpResponseRedirect(reverse('vote:polls:poll', args=(poll_identifier,)))
+    chart_data = [{'name': choice.choice_text, 'y': choice.votes} for choice in poll.choice_set.all()]
+    if poll.type == 'simple_choice':
+        chart_data.append({'name': 'Abstentions', 'y': amount_remaining_tokens})
     return render(request, 'vote/results.html', {
         'poll': poll,
+        'chart_data': chart_data,
         'amount_redeemed_tokens': amount_redeemed_tokens,
         'amount_remaining_tokens': amount_remaining_tokens,
         'amount_tokens_total': amount_tokens_total,

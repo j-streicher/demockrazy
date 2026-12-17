@@ -29,8 +29,16 @@
 {% endblock %}
 
 {% block js %}
+{{ chart_data|json_script:"results-data" }}
 <script>
 $(function () {
+    // Highcharts parses tags in labels; it turns &lt; and &gt; back into plain text itself.
+    var escape = function (text) {
+        return text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    };
+    var data = JSON.parse(document.getElementById('results-data').textContent).map(function (point) {
+        return {name: escape(point.name), y: point.y};
+    });
     $('#results-chart').highcharts({
         chart: {
             plotBackgroundColor: null,
@@ -60,18 +68,7 @@ $(function () {
         series: [{
             name: 'Votes',
             colorByPoint: true,
-            data: [
-                {% for choice in poll.choice_set.all %}
-                    {
-                        name: '{{ choice.choice_text }}',
-                        y: {{ choice.votes }}
-                    },
-                {% endfor %}
-                {% if poll.type == 'simple_choice' %}{
-                    name: 'Abstentions',
-                    y: {{ amount_remaining_tokens }}
-                },{% endif %}
-            ]
+            data: data
         }]
     });
 });
