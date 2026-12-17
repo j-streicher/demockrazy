@@ -1,0 +1,5 @@
+# Mechanical reformatting; skipped by `git blame` with
+# git config blame.ignoreRevsFile .git-blame-ignore-revs (GitHub reads it by itself).
+
+# Format the code with ruff format and nixfmt
+afe60d9876e1e3d85cbd0e8bf54df47c9fef16fc
