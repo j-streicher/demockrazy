@@ -8,11 +8,12 @@ import threading
 from contextlib import redirect_stdout
 from io import StringIO
 
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.core import mail
 from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.db import connection, connections
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from demockrazy.database import database_from_env
@@ -589,6 +590,15 @@ class VoteTests(TestCase):
         self.assertRedirects(response, url('result', poll))
         self.assertTrue(Token.objects.filter(pk=token.pk).exists())
 
+    def test_a_poll_closed_during_the_vote_keeps_the_token(self):
+        poll, (token, _) = make_poll()
+        closed = Poll.objects.filter(pk=poll.pk, is_active=False)
+        with mock.patch.object(Poll.objects, 'select_for_update', return_value=closed):
+            response = self.vote(poll, token.token_string, choice=poll.choice_set.first().pk)
+        self.assertRedirects(response, url('result', poll), fetch_redirect_response=False)
+        self.assertTrue(Token.objects.filter(pk=token.pk).exists())
+        self.assertEqual(sum(self.votes(poll).values()), 0)
+
     def test_vote_requires_csrf_token(self):
         poll, (token, _) = make_poll()
         response = Client(enforce_csrf_checks=True).post(
@@ -654,3 +664,73 @@ class ResultsTests(TestCase):
         self.assertContains(response, '&lt;script&gt;x&lt;/script&gt;')
         self.assertContains(response, '<td>&lt;b&gt;bold&lt;/b&gt;</td>')
         self.assertNotContains(response, '<script>x</script>')
+
+
+
+@skipUnless(connection.vendor == 'postgresql', 'needs row locks: SQLite has a single writer')
+class ConcurrentVoteTests(TransactionTestCase):
+    """Two vote requests overlap, in a fixed order rather than by chance.
+
+    The first request is held just before it commits. The second then runs until it finishes or
+    waits for a lock the first one holds, and only then is the first released.
+    """
+
+    def overlap(self, first, second):
+        at_commit, release = threading.Event(), threading.Event()
+        responses = {}
+
+        def run(name, data, hold):
+            try:
+                if hold:
+                    db = connections['default']
+                    commit = db.commit
+
+                    def held_commit():
+                        at_commit.set()
+                        release.wait(10)
+                        commit()
+
+                    db.commit = held_commit
+                responses[name] = Client().post(url('vote', self.poll), data)
+            finally:
+                connections.close_all()
+
+        a = threading.Thread(target=run, args=('first', first, True))
+        b = threading.Thread(target=run, args=('second', second, False))
+        a.start()
+        self.assertTrue(at_commit.wait(10), 'the first request never reached its commit')
+        b.start()
+        for _ in range(200):
+            if not b.is_alive() or self.waiting_for_a_lock():
+                break
+            threading.Event().wait(0.05)
+        release.set()
+        a.join(10)
+        b.join(10)
+        return responses['first'], responses['second']
+
+    def waiting_for_a_lock(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM pg_stat_activity"
+                           " WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            return cursor.fetchone()[0] > 0
+
+    def votes(self):
+        return dict(self.poll.choice_set.values_list('choice_text', 'votes'))
+
+    def test_one_token_sent_twice_at_once_counts_once(self):
+        self.poll, (token, _) = make_poll()
+        ballot = {'token': token.token_string, 'choice': self.poll.choice_set.get(choice_text='A').pk}
+        first, second = self.overlap(ballot, ballot)
+        self.assertEqual(self.votes(), {'A': 1, 'B': 0, 'C': 0})
+        self.assertRedirects(first, url('success', self.poll), fetch_redirect_response=False)
+        self.assertContains(second, 'invalid token.')
+
+    def test_the_last_two_votes_at_once_close_the_poll(self):
+        self.poll, (one, two) = make_poll()
+        a, b = self.poll.choice_set.order_by('id')[:2]
+        self.overlap({'token': one.token_string, 'choice': a.pk},
+                     {'token': two.token_string, 'choice': b.pk})
+        self.assertEqual(self.votes(), {'A': 1, 'B': 1, 'C': 0})
+        self.poll.refresh_from_db()
+        self.assertFalse(self.poll.is_active)
