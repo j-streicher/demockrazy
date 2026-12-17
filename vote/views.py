@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db.models import F
 from django.shortcuts import render, get_object_or_404
+from django.views.decorators.cache import never_cache
 from django.urls import reverse
 from smtplib import SMTPException
 import re
@@ -23,6 +24,7 @@ def validate_mail(mail):
     return mail
 
 
+@never_cache
 def poll(request, poll_identifier):
     poll = get_object_or_404(Poll, identifier=poll_identifier)
     token = request.GET.get('token', '')
@@ -160,6 +162,7 @@ class PollClosed(Exception):
     pass
 
 
+@never_cache
 def vote(request, poll_identifier):
     poll = get_object_or_404(Poll, identifier=poll_identifier)
     if not poll.is_active:
@@ -209,11 +212,13 @@ def vote_error(request, poll, message, token_string):
     })
 
 
+@never_cache
 def success(request, poll_identifier):
     poll = get_object_or_404(Poll, identifier=poll_identifier)
     return render(request, 'vote/success.html', {'poll': poll})
 
 
+@never_cache
 def manage(request, poll_identifier):
     poll = get_object_or_404(Poll, identifier=poll_identifier)
     error_message = None

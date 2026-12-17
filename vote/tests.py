@@ -680,6 +680,20 @@ class ResultsTests(TestCase):
         self.assertEqual(names, [*texts, 'Abstentions'])
 
 
+class TokenPagesAreNotCachedTests(TestCase):
+    def test_pages_that_carry_a_token_send_no_store(self):
+        poll, (token, _) = make_poll()
+        responses = {
+            'poll': self.client.get(url('poll', poll), {'token': token.token_string}),
+            'vote': self.client.post(url('vote', poll), {'token': 'wrong'}),
+            'success': self.client.get(url('success', poll)),
+            'manage': self.client.get(url('manage', poll)),
+        }
+        for name, response in responses.items():
+            with self.subTest(name):
+                self.assertIn('no-store', response.get('Cache-Control', ''))
+
+
 class AdminTests(TestCase):
     """A staff account must neither read tokens nor change vote counts."""
 
