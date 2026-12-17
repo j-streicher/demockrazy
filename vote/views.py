@@ -152,53 +152,61 @@ def create(request):
     return render(request, 'vote/create.html', context)
 
 
+class VoteRejected(Exception):
+    pass
+
+
+class PollClosed(Exception):
+    pass
+
+
 def vote(request, poll_identifier):
-    def handle_vote_error(poll, request, message, token_string):
-        amount_redeemed_tokens, amount_remaining_tokens, amount_tokens_total = poll.get_amount_used_unused()
-        return render(request, 'vote/poll.html', {
-            'poll': poll,
-            'error_message': message,
-            'token': token_string,
-            "amount_redeemed_tokens": amount_redeemed_tokens,
-            "amount_remaining_tokens": amount_remaining_tokens,
-            "amount_tokens_total": amount_tokens_total
-        })
-
-    def close_poll_if_all_tokens_redeemed(poll):
-        amount_redeemed_tokens, amount_remaining_tokens, amount_redeemed_tokens = poll.get_amount_used_unused()
-        if amount_remaining_tokens == 0:
-            poll.is_active = False
-            poll.save()
-
     poll = get_object_or_404(Poll, identifier=poll_identifier)
     if not poll.is_active:
         return HttpResponseRedirect(reverse('vote:polls:result', args=(poll_identifier,)))
+    token_string = request.POST.get('token', '')
     try:
         with transaction.atomic():
-            token_string = request.POST['token']
-            token = Token.objects.get(token_string=request.POST['token'])
-            if token.poll == poll:
-                if poll.type == 'multiple_choice':
-                    for choice in Choice.objects.filter(poll=poll):
-                        if request.POST['choice%i' % choice.id] == 'yes':
-                            choice.votes = F('votes') + 1
-                            choice.save()
-                else:
-                    selected_choice = poll.choice_set.get(pk=request.POST['choice'])
-                    selected_choice.votes = F('votes') + 1
-                    selected_choice.save()
-                token.delete()
-                close_poll_if_all_tokens_redeemed(poll)
-                return HttpResponseRedirect(reverse('vote:polls:success', args=(poll_identifier,)))
+            # Every rejection below raises, so the rollback restores the token.
+            # Deleting the token is the condition for counting: of two requests with the same
+            # token, only one deletes a row. Starting with a write also makes SQLite take its
+            # write lock at once, instead of failing a later upgrade with "database is locked".
+            deleted, _ = Token.objects.filter(poll=poll, token_string=token_string).delete()
+            if not deleted:
+                raise VoteRejected('invalid token.')
+            # The lock orders this vote against other votes and against closing the poll, so
+            # whoever commits last sees all tokens gone.
+            if not Poll.objects.select_for_update().filter(pk=poll.pk, is_active=True).exists():
+                raise PollClosed
+            if poll.type == 'multiple_choice':
+                selected = [choice.pk for choice in poll.choice_set.all()
+                            if request.POST['choice%i' % choice.pk] == 'yes']
             else:
-                return handle_vote_error(poll, request, "invalid token.", token_string)
-
+                selected = [poll.choice_set.get(pk=request.POST['choice']).pk]
+            Choice.objects.filter(pk__in=selected).update(votes=F('votes') + 1)
+            if not Token.objects.filter(poll=poll).exists():
+                Poll.objects.filter(pk=poll.pk).update(is_active=False)
+    except PollClosed:
+        return HttpResponseRedirect(reverse('vote:polls:result', args=(poll_identifier,)))
+    except VoteRejected as e:
+        return vote_error(request, poll, str(e), token_string)
     except KeyError:
-        return handle_vote_error(poll, request, "Please fill out all fields.", token_string)
+        return vote_error(request, poll, "Please fill out all fields.", token_string)
     except Choice.DoesNotExist:
-        return handle_vote_error(poll, request, "You didn't select a choice.", token_string)
-    except Token.DoesNotExist:
-        return handle_vote_error(poll, request, "invalid token.", token_string)
+        return vote_error(request, poll, "You didn't select a choice.", token_string)
+    return HttpResponseRedirect(reverse('vote:polls:success', args=(poll_identifier,)))
+
+
+def vote_error(request, poll, message, token_string):
+    amount_redeemed_tokens, amount_remaining_tokens, amount_tokens_total = poll.get_amount_used_unused()
+    return render(request, 'vote/poll.html', {
+        'poll': poll,
+        'error_message': message,
+        'token': token_string,
+        "amount_redeemed_tokens": amount_redeemed_tokens,
+        "amount_remaining_tokens": amount_remaining_tokens,
+        "amount_tokens_total": amount_tokens_total
+    })
 
 
 def success(request, poll_identifier):
@@ -214,8 +222,9 @@ def manage(request, poll_identifier):
     if request.method == 'POST':
         token = request.POST['token']
         if poll.creator_token == token:
-            poll.is_active = False
-            poll.save()
+            # update(), not save(): it waits for a vote holding the poll's row lock, and does not
+            # write back a stale copy of the other fields.
+            Poll.objects.filter(pk=poll.pk).update(is_active=False)
             return HttpResponseRedirect(reverse('vote:polls:result', args=(poll_identifier,)))
         error_message = 'Wrong management token'
     amount_redeemed_tokens, amount_remaining_tokens, amount_tokens_total = poll.get_amount_used_unused()
