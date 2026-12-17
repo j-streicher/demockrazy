@@ -611,6 +611,33 @@ class PollPageTests(TestCase):
     def test_unknown_poll_is_404(self):
         self.assertEqual(self.client.get("/vote/doesnotexist/").status_code, 404)
 
+    def test_urls_keep_their_paths(self):
+        poll, _ = make_poll()
+        base = f"/vote/{poll.identifier}/"
+        expected = {
+            "poll": base,
+            "vote": base + "vote",
+            "success": base + "success",
+            "manage": base + "manage",
+            "result": base + "results",
+        }
+        for name, path in expected.items():
+            with self.subTest(name):
+                self.assertEqual(url(name, poll), path)
+        self.assertEqual(reverse("vote:index"), "/vote/")
+        self.assertEqual(reverse("vote:create"), "/vote/create")
+        self.assertRedirects(self.client.get("/"), "/vote/")
+
+    def test_an_identifier_with_other_characters_matches_no_url(self):
+        poll, _ = make_poll()
+        for identifier in (
+            poll.identifier + "-",
+            poll.identifier + "_",
+            poll.identifier + "%C3%A4",
+        ):
+            with self.subTest(identifier):
+                self.assertEqual(self.client.get(f"/vote/{identifier}/").status_code, 404)
+
     def test_results_of_an_active_poll_redirect_to_the_poll(self):
         poll, _ = make_poll()
         self.assertRedirects(self.client.get(url("result", poll)), url("poll", poll))
