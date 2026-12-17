@@ -67,7 +67,12 @@
         system: with pkgs.${system}; {
           default = stdenvNoCC.mkDerivation {
             pname = "demockrazy";
-            version = "unstable-${self.lastModifiedDate or "dirty"}";
+            # nixpkgs style: 0-unstable-YYYY-MM-DD, from the date of the last commit.
+            version =
+              let
+                date = self.lastModifiedDate or "19700101";
+              in
+              "0-unstable-${lib.substring 0 4 date}-${lib.substring 4 2 date}-${lib.substring 6 2 date}";
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
@@ -81,6 +86,11 @@
               mkdir -p $out/share/demockrazy
               cp -R . $out/share/demockrazy
             '';
+            meta = {
+              description = "A simple token based voting system";
+              license = lib.licenses.wtfpl;
+              platforms = lib.platforms.all;
+            };
           };
         }
       );
