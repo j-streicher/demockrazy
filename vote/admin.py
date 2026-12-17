@@ -14,7 +14,7 @@ from .models import Choice, Poll
 
 class ChoiceInline(admin.TabularInline):
     model = Choice
-    fields = readonly_fields = ('choice_text', 'votes')
+    fields = readonly_fields = ("choice_text", "votes")
     extra = 0
     can_delete = False
 
@@ -24,12 +24,12 @@ class ChoiceInline(admin.TabularInline):
 
 @admin.register(Poll)
 class PollAdmin(admin.ModelAdmin):
-    list_display = ('title', 'type', 'is_active', 'pub_date', 'num_tokens')
-    list_filter = ('is_active', 'type')
-    search_fields = ('title', 'identifier')
+    list_display = ("title", "type", "is_active", "pub_date", "num_tokens")
+    list_filter = ("is_active", "type")
+    search_fields = ("title", "identifier")
     inlines = (ChoiceInline,)
     # `exclude`, not `readonly_fields`: a read-only field would still be displayed.
-    exclude = ('creator_token',)
+    exclude = ("creator_token",)
     # Invitation links point at the identifier; num_tokens is the basis of the turnout figures;
     # the type decides how the votes already cast were counted.
-    readonly_fields = ('identifier', 'num_tokens', 'type')
+    readonly_fields = ("identifier", "num_tokens", "type")
