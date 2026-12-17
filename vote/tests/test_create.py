@@ -140,6 +140,8 @@ class SMTPDeliveryTests(TestCase):
             EMAIL_HOST="127.0.0.1",
             EMAIL_PORT=self.smtp.port,
             EMAIL_USE_TLS=False,
+            # Without it, a server that stops answering hangs the suite instead of failing it.
+            EMAIL_TIMEOUT=5,
         )
         smtp_settings.enable()
         self.addCleanup(smtp_settings.disable)
