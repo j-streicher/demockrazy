@@ -28,10 +28,12 @@
         touch $out
       '';
   in {
+    formatter = forEachSystem (system: pkgs.${system}.nixfmt);
+
     devShells = forEachSystem (system: with pkgs.${system}; {
       default = mkShell {
         name = "demockrazy-env";
-        buildInputs = [ (pythonEnv system) ];
+        packages = [ (pythonEnv system) ruff django-upgrade nixfmt ];
       };
     });
 

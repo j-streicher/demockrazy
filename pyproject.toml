@@ -1,0 +1,16 @@
+# Tool configuration only: this is not a Python package. Dependencies come from the
+# nixpkgs pin in flake.lock; `nix flake check` runs ruff as checks.ruff.
+
+[tool.ruff]
+line-length = 100
+# The deployment brings its own Python; 3.10 is the oldest one Django 5.2 supports.
+target-version = "py310"
+# The migrations reproduce production's history and must not be edited.
+extend-exclude = ["vote/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "DJ", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test fixtures use fixed passwords.
+"vote/tests.py" = ["S105", "S106"]
