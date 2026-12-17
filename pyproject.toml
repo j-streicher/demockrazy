@@ -13,4 +13,4 @@ select = ["E", "F", "W", "I", "UP", "B", "DJ", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 # Test fixtures use fixed passwords.
-"vote/tests.py" = ["S105", "S106"]
+"*/tests/*" = ["S105", "S106"]
