@@ -11,6 +11,7 @@ from io import StringIO
 
 from unittest import mock, skipUnless
 
+from django.contrib.auth.models import User
 from django.core import mail
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import connection, connections
@@ -677,6 +678,45 @@ class ResultsTests(TestCase):
         self.assertIsNotNone(payload)
         names = [point['name'] for point in json.loads(payload.group(1))]
         self.assertEqual(names, [*texts, 'Abstentions'])
+
+
+class AdminTests(TestCase):
+    """A staff account must neither read tokens nor change vote counts."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser('admin', 'admin@example.com', 'pw'))
+        self.poll, self.tokens = make_poll(choices=('Pizza',))
+        self.choice = self.poll.choice_set.get()
+        Choice.objects.filter(pk=self.choice.pk).update(votes=7)
+
+    def test_tokens_are_not_in_the_admin(self):
+        self.assertEqual(self.client.get('/admin/vote/token/').status_code, 404)
+        for page in ('/admin/vote/poll/', '/admin/vote/poll/%d/change/' % self.poll.pk,
+                     '/admin/vote/choice/%d/change/' % self.choice.pk):
+            with self.subTest(page):
+                content = self.client.get(page).content.decode()
+                self.assertNotIn(self.poll.creator_token, content)
+                for token in self.tokens:
+                    self.assertNotIn(token.token_string, content)
+
+    def test_a_posted_vote_count_is_ignored(self):
+        response = self.client.post('/admin/vote/choice/%d/change/' % self.choice.pk, {
+            'poll': self.poll.pk, 'choice_text': 'Pizza', 'votes': '9999'})
+        self.assertEqual(response.status_code, 302)
+        self.choice.refresh_from_db()
+        self.assertEqual(self.choice.votes, 7)
+
+    def test_posted_identifier_and_creator_token_are_ignored(self):
+        before = Poll.objects.get(pk=self.poll.pk)
+        response = self.client.post('/admin/vote/poll/%d/change/' % self.poll.pk, {
+            'title': 'Renamed', 'type': 'simple_choice', 'question_text': 'Q?',
+            'pub_date_0': '2026-01-01', 'pub_date_1': '00:00:00', 'is_active': 'on',
+            'identifier': 'x' * 64, 'creator_token': 'y' * 256, 'num_tokens': '99'})
+        self.assertEqual(response.status_code, 302)
+        after = Poll.objects.get(pk=self.poll.pk)
+        self.assertEqual(after.title, 'Renamed')
+        self.assertEqual((after.identifier, after.creator_token, after.num_tokens),
+                         (before.identifier, before.creator_token, before.num_tokens))
 
 
 @skipUnless(connection.vendor == 'postgresql', 'needs row locks: SQLite has a single writer')
