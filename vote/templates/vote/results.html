@@ -32,9 +32,11 @@
 {{ chart_data|json_script:"results-data" }}
 <script>
 $(function () {
-    // Highcharts parses tags in labels; it turns &lt; and &gt; back into plain text itself.
+    // Labels and tooltip use HTML, so the browser parses them, not Highcharts' own regexes
+    // (which let a name inject style or onclick attributes); names are fully escaped for it.
     var escape = function (text) {
-        return text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     };
     var data = JSON.parse(document.getElementById('results-data').textContent).map(function (point) {
         return {name: escape(point.name), y: point.y};
@@ -50,6 +52,7 @@ $(function () {
             text: null
         },
         tooltip: {
+            useHTML: true,
             pointFormat: '{series.name}: <b>{point.percentage:.1f}%</b>'
         },
         plotOptions: {
@@ -58,6 +61,7 @@ $(function () {
                 cursor: 'pointer',
                 dataLabels: {
                     enabled: true,
+                    useHTML: true,
                     format: '<b>{point.name}</b>: {point.percentage:.1f} %',
                     style: {
                         color: (Highcharts.theme && Highcharts.theme.contrastTextColor) || 'black'
